@@ -481,16 +481,21 @@ def ai_edit_slide(pid:str,slide_id:str,data:SlideEditInstruction,user=Depends(cu
     if not user_key: raise HTTPException(428,"Add your personal Gemini API key using the Gemini key button to use AI slide editing.")
     try:
         client=create_gemini_client(user_key)
-        instruction=("Edit only the selected slide. Preserve its topic and return JSON with title, subtitle, slide_type, layout_type, body, bullets, speaker_notes, image_description, source_references, and chart_data. Do not invent statistics or citations.")
+        instruction=("Edit only the selected slide. Preserve its topic. Return a JSON object containing only changed fields. "
+                     "Use strings for title, subtitle, slide_type, layout_type, body, speaker_notes and image_description. "
+                     "Use arrays of strings for bullets and source_references. chart_data may be null. "
+                     "For picture requests, describe the desired image in image_description; do not invent image IDs or URLs. "
+                     "Do not invent statistics or citations.")
         last_error=None; updated=None
         for attempt in range(3):
             try:
                 candidate=call_gemini_json(client,model=os.getenv("GEMINI_MODEL","gemini-3.8-flash"),system_instruction=instruction,contents={"slide":original,"user_instruction":data.instruction})
-                updated=Slide.model_validate({"id":slide_id,**candidate}).model_dump()
+                updated=Slide.model_validate({**original,**candidate,"id":slide_id}).model_dump()
                 break
             except Exception as exc:
                 last_error=exc
                 if attempt<2 and is_retryable_gemini_error(exc):
+                    instruction += " Return a valid JSON object matching the specified field types."
                     retry_pause(attempt)
                     continue
                 raise
