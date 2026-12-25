@@ -180,7 +180,7 @@ def _commons_image(description: str) -> tuple[bytes, dict[str, str]] | None:
         info = (page.get("imageinfo") or [{}])[0]
         image_url = info.get("thumburl") or info.get("url")
         parsed = urlparse(image_url or "")
-        if parsed.scheme != "https" or parsed.hostname != "upload.wikimedia.org":
+        if parsed.scheme != "https" or parsed.hostname not in {"upload.wikimedia.org", "thumb.wikimedia.org"}:
             continue
         metadata = info.get("extmetadata") or {}
         license_name = metadata.get("LicenseShortName", {}).get("value", "")
