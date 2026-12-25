@@ -2,6 +2,8 @@
 import base64
 import io
 import os
+import re
+from html import unescape
 from urllib.parse import urlparse
 
 import httpx
@@ -160,6 +162,59 @@ def _gemini_image(description: str) -> tuple[bytes, dict[str, str]] | None:
     return _normalize_image(raw), {"provider": "Gemini", "photo_url": "", "photographer": "AI-generated image", "photographer_url": ""}
 
 
+def _commons_image(description: str) -> tuple[bytes, dict[str, str]] | None:
+    """Find a freely licensed Commons image and keep its attribution."""
+    response = httpx.get(
+        "https://commons.wikimedia.org/w/api.php",
+        params={
+            "action": "query", "generator": "search", "gsrsearch": f"filetype:bitmap {description[:160]}",
+            "gsrnamespace": 6, "gsrlimit": 8, "prop": "imageinfo", "iiprop": "url|extmetadata",
+            "iiurlwidth": MAX_IMAGE_EDGE, "format": "json", "formatversion": 2,
+        },
+        headers={"User-Agent": "SlideAI/1.0 (presentation image search)"},
+        timeout=20,
+    )
+    response.raise_for_status()
+    pages = (response.json().get("query") or {}).get("pages", [])
+    for page in pages:
+        info = (page.get("imageinfo") or [{}])[0]
+        image_url = info.get("thumburl") or info.get("url")
+        parsed = urlparse(image_url or "")
+        if parsed.scheme != "https" or parsed.hostname != "upload.wikimedia.org":
+            continue
+        metadata = info.get("extmetadata") or {}
+        license_name = metadata.get("LicenseShortName", {}).get("value", "")
+        license_url = metadata.get("LicenseUrl", {}).get("value", "")
+        if not license_name or not license_url:
+            continue
+        artist_html = metadata.get("Artist", {}).get("value", "")
+        artist = unescape(re.sub(r"<[^>]*>", " ", artist_html))
+        artist = " ".join(artist.split())[:160] or "Wikimedia Commons contributor"
+        title = page.get("title", "Wikimedia Commons image")
+        file_url = "https://commons.wikimedia.org/wiki/" + title.replace(" ", "_")
+        with httpx.stream("GET", image_url, timeout=25, follow_redirects=False) as download:
+            download.raise_for_status()
+            chunks = []
+            total = 0
+            for chunk in download.iter_bytes():
+                total += len(chunk)
+                if total > MAX_IMAGE_BYTES:
+                    chunks = []
+                    break
+                chunks.append(chunk)
+        if not chunks:
+            continue
+        try:
+            content = _normalize_image(b"".join(chunks))
+        except ValueError:
+            continue
+        return content, {
+            "provider": "Wikimedia Commons", "photo_url": file_url,
+            "photographer": artist, "license": license_name, "license_url": license_url,
+        }
+    return None
+
+
 def image_for_slide(description: str, used_pexels_ids: set[int] | None = None) -> tuple[bytes, dict[str, str]] | None:
     """Resolve one real image; never return a placeholder as if generated."""
     provider = os.getenv("IMAGE_PROVIDER", "auto").strip().lower()
@@ -173,10 +228,9 @@ def image_for_slide(description: str, used_pexels_ids: set[int] | None = None) -
         configured.append("unsplash")
     if provider in {"auto", "pexels"} and os.getenv("PEXELS_API_KEY"):
         configured.append("pexels")
-    # Auto mode prefers free stock-photo providers and only spends Gemini image
-    # quota when no stock provider is configured at all. Set IMAGE_PROVIDER=gemini
-    # to explicitly request Gemini generated visuals.
-    if provider == "gemini" or (provider == "auto" and not configured):
+    # Auto mode uses photo search. Gemini image generation is opt-in because
+    # image models do not include free API usage.
+    if provider == "gemini":
         if get_gemini_api_key():
             configured.append("gemini")
     for name in configured:
@@ -192,5 +246,10 @@ def image_for_slide(description: str, used_pexels_ids: set[int] | None = None) -
             if provider != "auto":
                 raise
             continue
+    if provider == "auto":
+        try:
+            return _commons_image(description)
+        except (httpx.HTTPError, ValueError, OSError):
+            return None
     return None
 

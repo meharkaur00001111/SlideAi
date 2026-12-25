@@ -53,7 +53,7 @@ def pptx_bytes(title, slides, theme="midnight", images=None):
         image_source=item.get("image_source") or {}
         if not image_source: return
         provider=image_source.get("provider")
-        label=(f"Photo by {image_source.get('photographer','Pexels contributor')} on Pexels" if provider=="Pexels" else f"Photo by {image_source.get('photographer','Unsplash contributor')} on Unsplash" if provider=="Unsplash" else "AI-generated image")
+        label=(f"Photo by {image_source.get('photographer','Pexels contributor')} on Pexels" if provider=="Pexels" else f"Photo by {image_source.get('photographer','Unsplash contributor')} on Unsplash" if provider=="Unsplash" else f"Photo by {image_source.get('photographer','Wikimedia Commons contributor')} on Wikimedia Commons ({image_source.get('license','free license')})" if provider=="Wikimedia Commons" else "AI-generated image")
         attribution=slide.shapes.add_textbox(Inches(.9),Inches(6.52),Inches(10.9),Inches(.25)).text_frame.paragraphs[0]
         if provider=="Unsplash":
             prefix=attribution.add_run(); prefix.text="Photo by "; prefix.font.name="Aptos"; prefix.font.size=Pt(8); prefix.font.color.rgb=RGBColor.from_string(accent)
@@ -64,7 +64,7 @@ def pptx_bytes(title, slides, theme="midnight", images=None):
             if image_source.get("photo_url"): unsplash.hyperlink.address=image_source["photo_url"]
         else:
             run=attribution.add_run(); run.text=label; run.font.name="Aptos"; run.font.size=Pt(8); run.font.color.rgb=RGBColor.from_string(accent)
-            attribution_url=image_source.get("photo_url") if provider=="Pexels" else None
+            attribution_url=image_source.get("photo_url") if provider in {"Pexels", "Wikimedia Commons"} else None
             if attribution_url: run.hyperlink.address=attribution_url
     for i,item in enumerate(slides):
         design=item.get("design") or {}; slide_bg=_safe_hex(design.get("background_color"),bg); slide_fg=_safe_hex(design.get("text_color"),fg)
@@ -247,7 +247,7 @@ def pdf_bytes(title, slides, theme="midnight", images=None):
         image_source=item.get("image_source") or {}
         if image_source:
             provider=image_source.get("provider")
-            label=(f"Photo by {image_source.get('photographer','Pexels contributor')} on Pexels" if provider=="Pexels" else f"Photo by {image_source.get('photographer','Unsplash contributor')} on Unsplash" if provider=="Unsplash" else "AI-generated image")
+            label=(f"Photo by {image_source.get('photographer','Pexels contributor')} on Pexels" if provider=="Pexels" else f"Photo by {image_source.get('photographer','Unsplash contributor')} on Unsplash" if provider=="Unsplash" else f"Photo by {image_source.get('photographer','Wikimedia Commons contributor')} on Wikimedia Commons ({image_source.get('license','free license')})" if provider=="Wikimedia Commons" else "AI-generated image")
             c.setFillColor(HexColor("#"+accent)); c.setFont("Helvetica",8); c.drawString(48,36,label[:110])
             if provider=="Unsplash":
                 from reportlab.pdfbase.pdfmetrics import stringWidth
@@ -256,7 +256,7 @@ def pdf_bytes(title, slides, theme="midnight", images=None):
                 if image_source.get("photographer_url"): c.linkURL(image_source["photographer_url"],(name_x,32,name_x+stringWidth(name,"Helvetica",8),44),relative=0)
                 unsplash_x=name_x+stringWidth(name+" on ","Helvetica",8)
                 if image_source.get("photo_url"): c.linkURL(image_source["photo_url"],(unsplash_x,32,unsplash_x+stringWidth("Unsplash","Helvetica",8),44),relative=0)
-            elif provider=="Pexels" and image_source.get("photo_url"):
+            elif provider in {"Pexels", "Wikimedia Commons"} and image_source.get("photo_url"):
                 c.linkURL(image_source["photo_url"],(48,32,48+min(500,len(label)*5),44),relative=0)
         c.setFillColor(HexColor("#"+fg)); c.setFont("Helvetica",8); c.drawRightString(width-32,26,f"{slide_index+1:02d} / {len(slides):02d}")
         c.showPage()

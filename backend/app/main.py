@@ -98,9 +98,6 @@ def add_generated_visuals(slides,user_id,db,progress_callback):
     if provider=="none":
         progress_callback("Slide image selection disabled")
         return slides
-    if not os.getenv("UNSPLASH_ACCESS_KEY") and not os.getenv("PEXELS_API_KEY") and not has_gemini_api_key():
-        progress_callback("No image provider configured; generated image descriptions remain available for editing")
-        return slides
     if provider=="unsplash" and not os.getenv("UNSPLASH_ACCESS_KEY"):
         progress_callback("Unsplash image search unavailable: UNSPLASH_ACCESS_KEY is not configured")
         return slides
